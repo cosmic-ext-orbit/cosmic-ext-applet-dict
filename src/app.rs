@@ -31,6 +31,7 @@ pub struct AppModel {
     about_page: About,
     search_text: String,
     search_generation: u64,
+    replace_on_type: bool,
     entries: Vec<Entry>,
 }
 
@@ -99,6 +100,13 @@ fn open_popup() -> Task<cosmic::Action<Message>> {
 
 fn focus_search() -> Task<cosmic::Action<Message>> {
     widget::text_input::focus(search_id()).map(cosmic::Action::App)
+}
+
+fn focus_and_select_search() -> Task<cosmic::Action<Message>> {
+    Task::batch([
+        focus_search(),
+        widget::text_input::select_all(search_id()).map(cosmic::Action::App),
+    ])
 }
 
 impl AppModel {
@@ -207,6 +215,9 @@ impl cosmic::Application for AppModel {
                 .watch_config::<Config>(Self::APP_ID)
                 .map(|update| Message::UpdateConfig(update.config)),
             event::listen_with(|event, status, _id| match event {
+                cosmic::iced::Event::Window(cosmic::iced::window::Event::Focused) => {
+                    Some(Message::FocusSearch)
+                }
                 cosmic::iced::Event::Keyboard(keyboard::Event::KeyPressed {
                     key: keyboard::Key::Character(c),
                     modifiers,
@@ -226,13 +237,23 @@ impl cosmic::Application for AppModel {
     fn update(&mut self, message: Self::Message) -> Task<cosmic::Action<Self::Message>> {
         match message {
             Message::SearchInput(query) => {
+                self.replace_on_type = false;
                 self.search_text = query;
                 return self.debounce_search();
             }
             Message::SearchActivateWith(query) => {
                 self.active_view = View::Main;
-                self.search_text = query;
-                return Task::batch([focus_search(), self.debounce_search()]);
+                if self.replace_on_type {
+                    self.search_text = query;
+                } else {
+                    self.search_text.push_str(&query);
+                }
+                self.replace_on_type = false;
+                return Task::batch([
+                    focus_search(),
+                    widget::text_input::move_cursor_to_end(search_id()).map(cosmic::Action::App),
+                    self.debounce_search(),
+                ]);
             }
             Message::Search => {
                 self.search_generation = self.search_generation.wrapping_add(1);
@@ -249,7 +270,8 @@ impl cosmic::Application for AppModel {
                 self.entries.clear();
             }
             Message::FocusSearch => {
-                return focus_search();
+                self.replace_on_type = true;
+                return focus_and_select_search();
             }
             Message::Random => {
                 self.entries = random_words(Some(1)).unwrap_or_default();
@@ -286,11 +308,17 @@ impl cosmic::Application for AppModel {
             Message::ToggleBookmark(word) => {
                 self.config.toggle_bookmark(&word);
                 self.save_config();
+                self.replace_on_type = true;
+                return focus_and_select_search();
             }
             Message::CopyWord(word) => {
                 if let Some(entry) = self.entries.iter().find(|entry| entry.word == word) {
-                    return cosmic::iced::clipboard::write(entry_to_text(entry))
-                        .map(cosmic::Action::App);
+                    self.replace_on_type = true;
+                    return Task::batch([
+                        cosmic::iced::clipboard::write(entry_to_text(entry))
+                            .map(cosmic::Action::App),
+                        focus_and_select_search(),
+                    ]);
                 }
             }
             Message::ViewBookmark(word) => {
