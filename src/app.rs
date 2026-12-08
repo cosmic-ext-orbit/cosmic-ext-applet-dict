@@ -154,14 +154,13 @@ impl cosmic::Application for AppModel {
         core: cosmic::Core,
         _flags: Self::Flags,
     ) -> (Self, Task<cosmic::Action<Self::Message>>) {
-        let config = cosmic_config::Config::new(Self::APP_ID, Config::VERSION)
-            .map_or_else(
-                |_| Config::default(),
-                |context| match Config::get_entry(&context) {
-                    Ok(config) => config,
-                    Err((_errors, config)) => config,
-                },
-            );
+        let config = cosmic_config::Config::new(Self::APP_ID, Config::VERSION).map_or_else(
+            |_| Config::default(),
+            |context| match Config::get_entry(&context) {
+                Ok(config) => config,
+                Err((_errors, config)) => config,
+            },
+        );
 
         let app = AppModel {
             core,
